@@ -16,16 +16,11 @@ In action:
 
 ## Authentication
 
-The project uses the official [GitHub REST-API](https://docs.github.com/en/rest?apiVersion=2022-11-28) and makes extensive use of the [list-repositories-for-the-authenticated-user](https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#list-repositories-for-the-authenticated-user) API-Call.
+Enter your GitHub username and a GitHub personal access token (PAT), then select **Connect** or press Enter. Always use a PAT in the token field. For a classic PAT, the `repo` scope grants access to private repositories.
 
-For Authentication you will need a GitHub access token (classic) with full control of private repositories ("repo"). Otherwise you will only see public repositories.
+Firefox can save and autofill the username and PAT for this site. If you have enabled password syncing in Firefox, the saved login can sync to your other devices. Each page refresh or new tab still requires you to select **Connect** or press Enter.
 
-![access token](docs/img/png/github_token_0.png)
-
-You will be asked of the token on your first visit. The token will be saved locally in a browser cookie.
-
-
-![access token dialog](docs/img/png/screenshot_1.png)
+The app validates the PAT with the [GitHub REST API](https://docs.github.com/en/rest?apiVersion=2022-11-28) and keeps it in memory for the current page. You can use **Reload** in either view during that session.
 
 ## Run locally
 

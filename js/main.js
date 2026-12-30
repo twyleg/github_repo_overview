@@ -1,5 +1,8 @@
 // Copyright (C) 2024 twyleg
 
+// Expire the legacy host-only cookie without reading it.
+document.cookie = "token=; Max-Age=0; Path=/";
+
 function addReposListElement(headline, link, avatar_url, content, age) {
     var reposListElement = document.getElementById("repos-list");
 
@@ -23,15 +26,15 @@ function addReposListElement(headline, link, avatar_url, content, age) {
 
     var h6Element = document.createElement("h6");
     h6Element.className = "mb-0";
-    h6Element.innerHTML = headline;
+    h6Element.textContent = headline;
 
     var pElement = document.createElement("p");
     pElement.className = "mb-0 opacity-75";
-    pElement.innerHTML = content;
+    pElement.textContent = content;
 
     var ageSmallElement = document.createElement("small");
     ageSmallElement.className = "opacity-50 text-nowrap";
-    ageSmallElement.innerHTML = age;
+    ageSmallElement.textContent = age;
 
     containerDivElement.appendChild(h6Element);
     containerDivElement.appendChild(pElement);
@@ -80,7 +83,7 @@ function addOrgsListElement(headline, link, avatar_url) {
     
     var h6Element = document.createElement("h6");
     h6Element.className = "mb-0";
-    h6Element.innerHTML = headline;
+    h6Element.textContent = headline;
     
     containerDivElement.appendChild(h6Element);
     
@@ -104,114 +107,35 @@ function removeOrgsListElement(id) {
 }
 
 
-function getCookie(cname) {
-  let name = cname + "=";
-  let decodedCookie = decodeURIComponent(document.cookie);
-  let ca = decodedCookie.split(';');
-  for(let i = 0; i <ca.length; i++) {
-    let c = ca[i];
-    while (c.charAt(0) == ' ') {
-      c = c.substring(1);
-    }
-    if (c.indexOf(name) == 0) {
-      return c.substring(name.length, c.length);
-    }
-  }
-  return "";
-}
-
-function setCookie(cname, cvalue, exdays) {
-  const d = new Date();
-  d.setTime(d.getTime() + (exdays*24*60*60*1000));
-  let expires = "expires="+ d.toUTCString();
-  document.cookie = cname + "=" + cvalue + ";" + expires + ";path=/";
-}
-
-function getToken() {
-  let token = getCookie("token");
-  if (token == "") {
-    token = prompt("Please enter your GitHub token (it will be saved locally in a cookie):", "");
-    if (token != "" && token != null) {
-      setCookie("token", token, 365);
-    }
-  }
-  return token;
-}
-
-async function getRepos(token, reload = false) {
-
-    var repos = [];
-    var currentPage = 1;
-
-    do {
-        const response = await fetch("https://api.github.com/user/repos?" + new URLSearchParams({
-            per_page: 100,
-            sort: "full_name",
-            page: currentPage++
-        }).toString(), {
-            method: "GET", // *GET, POST, PUT, DELETE, etc.
-            cache: reload ? "reload" : "force-cache", // *default, no-cache, reload, force-cache, only-if-cached
-            headers: {
-                "Accept": "application/vnd.github+json",
-                "Authorization": "Bearer " + token,
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-        });
-
-        var newProjects = await response.json();
-        console.log(newProjects);
-        repos.push.apply(repos, newProjects);
-
-    } while(newProjects.length);
-    return repos;
-}
-
-
-async function getReposByOrg(token, org) {
-
-    var repos = [];
-    var currentPage = 1;
-
-    do {
-        const response = await fetch("https://api.github.com/orgs/" + org +"/repos?" + new URLSearchParams({
-            per_page: 100,
-            sort: "full_name",
-            page: currentPage++
-        }).toString(), {
-            method: "GET", // *GET, POST, PUT, DELETE, etc.
-            cache: "force-cache", // *default, no-cache, reload, force-cache, only-if-cached
-            headers: {
-                "Accept": "application/vnd.github+json",
-                "Authorization": "Bearer " + token,
-                "X-GitHub-Api-Version": "2022-11-28",
-            },
-        });
-
-        var newRepos = await response.json();
-        repos.push.apply(repos, newRepos);
-
-    } while(newRepos.length);
-    return repos;
-}
-
-
-async function getOrgs(token, reload = false) {
-
-    const response = await fetch("https://api.github.com/user/orgs?" + new URLSearchParams({
-        per_page: 100
-    }).toString(), {
-        method: "GET", // *GET, POST, PUT, DELETE, etc.
-        cache: reload ? "reload" : "force-cache", // *default, no-cache, reload, force-cache, only-if-cached
+function githubRequest(path, token) {
+    return fetch("https://api.github.com" + path, {
+        cache: "no-store",
+        credentials: "omit",
+        redirect: "error",
         headers: {
             "Accept": "application/vnd.github+json",
             "Authorization": "Bearer " + token,
             "X-GitHub-Api-Version": "2022-11-28",
         },
     });
+}
 
-    let orgs = response.json();
-    return orgs;
+async function getPages(path, token, options = {}) {
+    const items = [];
+    const perPage = 100;
+    for (let page = 1; ; page++) {
+        const params = new URLSearchParams({ ...options, per_page: perPage, page });
+        const response = await githubRequest(path + "?" + params, token);
+        if (!response.ok) {
+            throw new Error("GitHub list request failed");
+        }
 
+        const pageItems = await response.json();
+        items.push(...pageItems);
+        if (pageItems.length < perPage) {
+            return items;
+        }
+    }
 }
 
 function getReposFilter() {
@@ -256,89 +180,104 @@ async function showOrgs(orgs) {
     }
 }
 
-function setReposLoadingSpinnerVisibility(visible) {
-    document.getElementById("repos-loading-spinner").style.display = visible ? "inherit" : "none";
+function showOverview(token) {
+    const reposButton = document.getElementById("repos-button");
+    const orgsButton = document.getElementById("orgs-button");
+    const reposView = document.getElementById("repos-list-div");
+    const orgsView = document.getElementById("orgs-list-div");
+
+    function selectView(showingRepos) {
+        reposView.hidden = !showingRepos;
+        orgsView.hidden = showingRepos;
+        reposButton.classList.toggle("active", showingRepos);
+        orgsButton.classList.toggle("active", !showingRepos);
+        reposButton.setAttribute("aria-current", showingRepos ? "page" : "false");
+        orgsButton.setAttribute("aria-current", showingRepos ? "false" : "page");
+    }
+
+    reposButton.onclick = (event) => {
+        event.preventDefault();
+        selectView(true);
+    };
+    orgsButton.onclick = (event) => {
+        event.preventDefault();
+        selectView(false);
+    };
+
+    for (const [view, label, load, render] of [
+        ["repos", "repositories", () => getPages("/user/repos", token, { sort: "full_name" }), showRepos],
+        ["orgs", "organizations", () => getPages("/user/orgs", token), showOrgs],
+    ]) {
+        const reloadButton = document.getElementById(view + "-reload-button");
+        const spinner = document.getElementById(view + "-loading-spinner");
+        const status = document.getElementById(view + "-load-status");
+        const filter = document.getElementById(view + "-filter-input-field");
+        let items = [];
+        let filterTimeout;
+
+        async function reload() {
+            reloadButton.disabled = true;
+            spinner.hidden = false;
+            status.textContent = "";
+            try {
+                items = await load();
+                await render(items);
+            } catch {
+                status.textContent = "Could not load " + label + ". Use Reload to try again.";
+            } finally {
+                spinner.hidden = true;
+                reloadButton.disabled = false;
+            }
+        }
+
+        reloadButton.onclick = reload;
+        filter.oninput = () => {
+            clearTimeout(filterTimeout);
+            filterTimeout = setTimeout(() => render(items), 500);
+        };
+        reload();
+    }
+
+    document.getElementById("overview-nav").hidden = false;
+    selectView(true);
+    reposButton.focus();
 }
 
-function setOrgsLoadingSpinnerVisibility(visible) {
-    document.getElementById("orgs-loading-spinner").style.display = visible ? "inherit" : "none";
-}
+document.addEventListener("DOMContentLoaded", function () {
+    const form = document.getElementById("sign-in-form");
+    const tokenField = document.getElementById("github-token");
+    const button = document.getElementById("connect-button");
+    const status = document.getElementById("sign-in-status");
 
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (button.disabled) {
+            return;
+        }
 
-async function main() {
-    
-    document.getElementById("repos-list-div").style.display = "inherit";
-    document.getElementById("orgs-list-div").style.display = "none";
+        const token = tokenField.value.trim();
+        button.disabled = true;
+        status.textContent = "Connecting to GitHub…";
 
-    let token = getToken();
-    let repos = await getRepos(token, false);
-    let orgs = await getOrgs(token, false);
-    
-    setReposLoadingSpinnerVisibility(false);
-    setOrgsLoadingSpinnerVisibility(false);
-    
-    showRepos(repos);
-    showOrgs(orgs);
-    
-    var reposButtonElement = document.getElementById("repos-button");
-    reposButtonElement.onclick = function(){
-        console.log("Repos button pressed");
-        document.getElementById("repos-list-div").style.display = "inherit";
-        document.getElementById("orgs-list-div").style.display = "none";
-        reposButtonElement.classList.add("active")
-        orgsButtonElement.classList.remove("active")
-    };
+        let response;
+        try {
+            response = await githubRequest("/user", token);
+        } catch {
+            status.textContent = "Could not reach GitHub. Check your connection and try again.";
+            button.disabled = false;
+            return;
+        }
 
-    var orgsButtonElement = document.getElementById("orgs-button");
-    orgsButtonElement.onclick = function(){
-        console.log("Orgs button pressed");
-        document.getElementById("repos-list-div").style.display = "none";
-        document.getElementById("orgs-list-div").style.display = "inherit";
-        reposButtonElement.classList.remove("active")
-        orgsButtonElement.classList.add("active")
-    };
+        if (!response.ok) {
+            status.textContent = response.status === 401
+                ? "GitHub rejected the personal access token. Check whether it is valid and try again."
+                : "GitHub could not validate the personal access token. Try again.";
+            button.disabled = false;
+            return;
+        }
 
-    
-
-    var reposReloadButtonElement = document.getElementById("repos-reload-button");
-    reposReloadButtonElement.onclick = async function(){
-        clearReposListElements();
-        setReposLoadingSpinnerVisibility(true);
-        repos = await getRepos(token, true);
-        setReposLoadingSpinnerVisibility(false);
-        showRepos(repos);
-    };
-
-    let reposTimeOut;
-    var reposFilterInputFieldElement = document.getElementById("repos-filter-input-field");
-    reposFilterInputFieldElement.oninput = function(){
-        clearTimeout(reposTimeOut);
-        timeOut = setTimeout(() => {
-            showRepos(repos);
-        }, 500)
-    };
-    
-    
-    
-    var orgsReloadButtonElement = document.getElementById("orgs-reload-button");
-    orgsReloadButtonElement.onclick = async function(){
-        clearOrgsListElements();
-        setOrgsLoadingSpinnerVisibility(true);
-        orgs = await getOrgs(token, true);
-        setOrgsLoadingSpinnerVisibility(false);
-        showOrgs(orgs);
-    };
-
-    let orgsTimeOut;
-    var orgsFilterInputFieldElement = document.getElementById("orgs-filter-input-field");
-    orgsFilterInputFieldElement.oninput = function(){
-        clearTimeout(orgsTimeOut);
-        timeOut = setTimeout(() => {
-            showOrgs(orgs);
-        }, 500)
-    };
-}
-
-document.addEventListener("DOMContentLoaded", function(){
-    main();
+        tokenField.value = "";
+        form.remove();
+        showOverview(token);
+    });
 });
