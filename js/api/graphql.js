@@ -22,7 +22,7 @@ export const repositoryQuery = `
     }
 `;
 
-function repository(node, archived) {
+export function repository(node, archived) {
     check(node?.owner && node.isArchived === archived && typeof node.isFork === "boolean"
         && [node.id, node.name, node.nameWithOwner, node.url, node.owner.login, node.owner.avatarUrl]
             .every(value => typeof value === "string" && value)
@@ -45,7 +45,7 @@ export async function* repositories(request, archived, signal) {
     let cursor = null;
     while (true) {
         const { body } = await request("/graphql", signal, {
-            query: repositoryQuery,
+            api: "graphql", query: repositoryQuery,
             variables: { cursor, archived },
         });
         const connection = body.data?.viewer?.repositories;

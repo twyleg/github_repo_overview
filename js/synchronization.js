@@ -7,6 +7,7 @@ function byId(items) {
 
 export class Dataset {
     items = new Map();
+    additions = new Map();
     syncedAt = null;
     progress = null;
     error = "";
@@ -51,6 +52,20 @@ export class Dataset {
         if (!this.syncedAt) this.items.clear();
     }
 
+    // Keep confirmed additions through an older in-flight list request. Only
+    // repair a complete snapshot, preserving its original freshness deadline.
+    async add(item) {
+        this.items = new Map(this.items).set(item.id, item);
+        if (this.loading || !this.syncedAt) this.additions.set(item.id, item);
+        this.changed();
+        if (this.syncedAt) await this.cache.repair([...this.items.values()], this.syncedAt);
+    }
+
+    mergeAdditions(items) {
+        for (const [id, item] of this.additions) items.set(id, item);
+        return items;
+    }
+
     async load(force = false) {
         this.resume();
         if (this.loading) {
@@ -70,7 +85,7 @@ export class Dataset {
                 if (signal.aborted) return;
                 this.checkedCache = true;
                 if (snapshot) {
-                    this.items = byId(snapshot.items);
+                    this.items = this.mergeAdditions(byId(snapshot.items));
                     this.syncedAt = snapshot.syncedAt;
                     this.changed();
                     if (!this.force && this.fresh) return;
@@ -91,14 +106,15 @@ export class Dataset {
                 for (const item of items) staged.set(item.id, item);
                 cost += rate?.cost ?? 0;
                 this.progress = { loaded: staged.size, total, cost, remaining: rate?.remaining };
-                if (!this.syncedAt) this.items = staged;
+                if (!this.syncedAt) this.items = this.mergeAdditions(staged);
                 this.changed();
             }
 
             const syncedAt = Date.now();
+            this.mergeAdditions(staged);
             await this.cache.save([...staged.values()], syncedAt, pending, signal);
             if (signal.aborted) return;
-            this.items = staged;
+            this.items = this.mergeAdditions(staged);
             this.syncedAt = syncedAt;
             this.denied = false;
         } catch (error) {
@@ -111,6 +127,12 @@ export class Dataset {
             this.error = error instanceof GitHubError ? error.message : "Could not reach GitHub.";
         } finally {
             if (!signal.aborted) {
+                if (this.syncedAt && this.additions.size) {
+                    this.mergeAdditions(this.items);
+                    this.additions.clear();
+                    await this.cache.repair([...this.items.values()], this.syncedAt);
+                    if (signal.aborted) return;
+                }
                 this.controller = null;
                 this.changed();
             }

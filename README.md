@@ -20,9 +20,35 @@ Enter your GitHub username and a GitHub personal access token (PAT), then select
 
 The app validates the PAT with `GET /user` on every sign-in. The returned numeric account ID identifies the cache owner. The username field helps your password manager match logins. A rejected token opens no cache. A 401 during use closes the overview and prompts you to reconnect.
 
-- For a classic PAT, use `public_repo` for public repositories or `repo` for private access. Include `read:org` for organization memberships. See [GraphQL authentication](https://docs.github.com/en/graphql/guides/forming-calls-with-graphql) and [organization permissions](https://docs.github.com/en/rest/orgs/orgs#list-organizations-for-the-authenticated-user).
-- For a fine-grained PAT, choose the correct resource owner and repositories with metadata read access. GitHub [limits access across owners and for outside collaborators](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). GitHub also documents that [`GET /user/orgs` returns an empty list for fine-grained tokens](https://docs.github.com/en/rest/orgs/orgs#list-organizations-for-the-authenticated-user).
-- Organization policy, token approval and SSO can further restrict visibility. A valid login alone does not guarantee access to every repository.
+### Choosing PAT permissions
+
+Grant access only to the owners and repositories you use. Browsing works independently of the write operations. GitHub can deny an individual action even when sign-in succeeds.
+
+#### Classic PATs
+
+| Operation | Scope |
+| --- | --- |
+| Browse repositories and read their settings and files | `public_repo` for public repositories or `repo` for private access |
+| List organizations and read private membership | `read:org` |
+| Generate from a template, update settings, read or write classic protection and rulesets, invite a collaborator | `public_repo` for public repositories or `repo` for private access, plus the required repository role |
+| List and respond to incoming repository invitations | `repo:invite` for invitation-only access or the broader `repo` scope if already needed |
+
+See GitHub's [classic scopes](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/scopes-for-oauth-apps) and [template generation requirements](https://docs.github.com/en/rest/repos/repos#create-a-repository-using-a-template). Invitation-only access may leave Repos unable to read the accepted repository.
+
+#### Fine-grained PATs
+
+| Operation | GitHub permissions |
+| --- | --- |
+| Browse repositories and read basic [configuration](https://docs.github.com/en/rest/repos/repos#get-a-repository) | Metadata read. Some settings require administrative access to see. |
+| [List organizations](https://docs.github.com/en/rest/orgs/orgs#list-organizations-for-the-authenticated-user) | GitHub documents an empty list for this endpoint with fine-grained PATs. The organization picker relies on that list. |
+| [Generate from a template](https://docs.github.com/en/rest/repos/repos#create-a-repository-using-a-template), read branches and verify files | Contents read and either Administration write or Repository creation write. The full workflow uses Administration write. |
+| [Update settings](https://docs.github.com/en/rest/repos/repos#update-a-repository) and [rename the default branch](https://docs.github.com/en/rest/branches/branches#rename-a-branch) if needed | Administration write for settings and Contents write for renaming |
+| [Classic protection](https://docs.github.com/en/rest/branches/branch-protection) | Administration read to inspect and write to create. The GraphQL operations also depend on the caller's repository role. |
+| [Repository rulesets](https://docs.github.com/en/rest/repos/rules) | Metadata read or Rulesets read for details. GitHub only returns bypass actors to callers with write access to the ruleset. Administration write to create. |
+| [Invite a collaborator](https://docs.github.com/en/rest/collaborators/collaborators#add-a-repository-collaborator) | Administration write |
+| [Incoming repository invitations](https://docs.github.com/en/rest/collaborators/invitations#list-repository-invitations-for-the-authenticated-user) | GitHub lists Administration read for listing and Administration write for accepting or declining. |
+
+A fine-grained token is tied to one resource owner. A token restricted to selected repositories may exclude newly generated repositories. Check that the token can read the template, administer the destination and access any private repositories you accept. Cross-owner requests and outside collaborators can run into [fine-grained token limitations](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). A token cannot elevate the account's role.
 
 ## Using the overview
 
@@ -32,6 +58,36 @@ The app validates the PAT with `GET /user` on every sign-in. The returned numeri
 
 **Clear cache** asks before removing all of this app's stored lists on this browser origin, including other accounts and old tokens. It cancels pending updates and leaves completed lists in memory. Refresh to save new snapshots. Sign-in and saved passwords are unaffected.
 
+## Create a repository
+
+Select **Create repository**, type a name and press Enter. The preview shows the destination. Escape closes the dialog. The default destination is your authenticated account and visibility starts at **Private**, even for a public template. Public creation requires selecting **Public**. Add a description or select **Add twyleg-agent as a collaborator with write access** if needed.
+
+![Create repository with advanced settings expanded](docs/img/png/create-repository.png)
+
+**Advanced settings** shows the template and lets you select a loaded organization or turn off either copy step. The app checks organization creation rights with GitHub before generation. Organization policy can still prohibit a particular visibility. Edit `repositoryCreationConfig` in [js/config.js](js/config.js) to change the template, defaults or collaborator. The UI offers one template at a time.
+
+The app reads [twyleg/template_project_blank](https://github.com/twyleg/template_project_blank) afresh for every creation. GitHub generates an independent repository from the default branch, including `.github/CODEOWNERS`, without the template's history. The app waits for the initial commit, renames the branch if needed and checks the template file paths and blob hashes.
+
+- **Settings** copies the available issue, wiki, project and discussion switches, merge methods, auto-merge, branch updates, automatic head deletion, default merge and squash titles and messages, and web commit sign-off. The template's identity, visibility, archive and template flags, collaborators, secrets, keys and hooks are excluded.
+- **Protection** copies [classic rules](https://docs.github.com/en/graphql/reference/branches) by pattern, including reviews, status checks and associated apps, deployments, signatures, history, administrator enforcement, push and bypass restrictions, deletion, force pushes and branch locks. Direct repository rulesets retain targets, enforcement, conditions, rules and bypass actors. Inherited rulesets remain with the organization or enterprise. Actor IDs must work on the destination. Unreadable bypass lists, unresolved actors or a truncated file tree stop the operation. The app does not create teams, install apps or provision external checks.
+- **Collaborator** is off by default. After verification, the app checks existing access and pending invitations. It requests write access only, using the personal repository's collaborator role or `push` in an organization. It skips the owner and checks the resulting access or pending invitation. The invited user decides whether to accept.
+
+### Recovery
+
+**Run in background** leaves the operation running in the current tab. Reopen the dialog from the navigation bar to see progress. After generation, the new repository is added to Repos even if later steps fail. **Open repository** opens GitHub. **Create another** starts a fresh form and discards the current retry state.
+
+A failed preflight creates nothing. If generation has an unknown outcome, check GitHub before starting again. The app never adopts a same-name repository after a lost response. If GitHub confirmed generation, **Retry** checks the stored repository IDs and resumes incomplete configuration in this session. Matching rules and pending invitations are reused. Resolve conflicting rules on GitHub before retrying. Reloading or signing out discards progress. Finish any remaining configuration on GitHub in that case.
+
+[Protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) and [rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) on private repositories can require a paid plan. A failure leaves the repository in place at its selected visibility. Requested protection must pass verification before an invitation is sent. If only the overview update fails, refresh Repos.
+
+## Invitations
+
+The **Invitations** badge counts incoming repository invitations across all pages. The list shows the newest first. Search locally by repository, owner, inviter or description. **Accept** and **Decline** act immediately on a single row. An accepted repository is fetched individually and added to Repos without changing your filter. If that lookup fails, refresh Repos without repeating the invitation action.
+
+![Pending repository invitations with example data](docs/img/png/invitations.png)
+
+The inbox loads in the background at sign-in. Opening it or returning to the tab checks freshness against `invitationConfig.maxAgeMs` (one minute). **Refresh** checks immediately. A failed refresh keeps previous rows and shows **!** for an unknown count. Invitations are held in memory only. Organization and team membership invitations are outside this inbox.
+
 ## How it works
 
 The site runs directly from static files with ES modules. No backend or build step is required.
@@ -40,6 +96,8 @@ The site runs directly from static files with ES modules. No backend or build st
 2. `js/api/graphql.js` pages through [`viewer.repositories`](https://docs.github.com/en/graphql/reference/users#user) in groups of up to 100. The query passes `isArchived` as a variable. It requests owner, collaborator and organization-member affiliations, including team access, without filtering out forks or any visibility. `js/api/rest.js` follows validated GitHub pagination links for organizations. Both adapters retain only the fields used by the app's data model.
 3. `js/synchronization.js` checks each dataset independently at sign-in, view selection or archive inclusion. Active repositories and organizations start together. Fresh records skip list requests. Stale records display while new pages download. Without a usable record, rows appear page by page. Only a successful final page can replace a snapshot, including with an empty list. Partial GraphQL responses and broken pagination leave the last complete snapshot intact.
 4. `js/view.js` filters locally, sorts by full name and adds rows in batches as you scroll. Stable IDs identify renamed and transferred repositories. When completed snapshots disagree about an ID, the newer snapshot wins. A change to a repository in a dataset that has not refreshed yet may only become visible on its next refresh.
+
+Confirmed additions update complete encrypted repository snapshots without extending their freshness. In-flight repository downloads merge additions before replacing the list.
 
 Change freshness durations in milliseconds, individual schema versions and the 100 ms search delay in [js/config.js](js/config.js).
 
@@ -67,7 +125,7 @@ Run `npm test` with Node.js 22 or newer. These tests use built-in Node APIs, dum
     npx playwright install firefox chromium
     node tests/browser.mjs
 
-The browser suite uses temporary profiles, intercepts network requests and exercises real Web Crypto and IndexedDB across restarts. External styles are stubbed unless `BOOTSTRAP_CSS` points to a local copy of the Bootstrap CSS version from index.html. It checks the form and Enter submission. Verify password-manager saving and autofill interactively in Firefox.
+The browser suite uses temporary profiles, intercepts network requests and exercises real Web Crypto and IndexedDB across restarts. External styles are stubbed unless `BOOTSTRAP_CSS` points to a local copy of the Bootstrap CSS version from index.html. It checks login, Enter submission, creation, inbox actions and the resulting encrypted cache across reloads. No real GitHub repositories or invitations are used. Verify password-manager saving and autofill interactively in Firefox.
 
 The repository query was validated against GitHub's [public GraphQL schema](https://docs.github.com/en/graphql/overview/public-schema). Mocked tests compare the combined IDs with representative REST fixtures. Live account coverage remains unverified. To check a specific PAT, compare the union of both GraphQL ID sets with `node_id` from all pages of `GET /user/repos` for the same credentials, including private team and outside-collaborator repositories. The app has no REST repository fallback.
 

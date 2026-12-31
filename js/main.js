@@ -1,11 +1,14 @@
 // Copyright (C) 2024 twyleg
 
 import { createClient, GitHubError } from "./api/client.js";
-import { authenticate, organizations } from "./api/rest.js";
+import { currentUser, organizations } from "./api/rest.js";
 import { repositories } from "./api/graphql.js";
 import { createCache } from "./cache/cache-manager.js";
 import { Dataset, reconcile } from "./synchronization.js";
 import { createView } from "./view.js";
+import { overviewItem, repoPath } from "./api/repositories.js";
+import { invitationView } from "./invitations/invitation-view.js";
+import { creationDialog } from "./creation/creation-dialog.js";
 
 // Expire the legacy host-only cookie without reading it.
 try {
@@ -25,7 +28,7 @@ const clear = byId("clear-cache");
 const cacheStatus = byId("cache-status");
 
 function selectView(name) {
-    for (const view of ["repos", "orgs"]) {
+    for (const view of ["repos", "orgs", "invitations"]) {
         byId(view + "-list-div").hidden = name !== view;
         const tab = byId(view + "-button");
         tab.classList.toggle("active", name === view);
@@ -33,14 +36,14 @@ function selectView(name) {
     }
 }
 
-function showOverview(request, account, token) {
+function showOverview(request, user, token, session) {
     let closed = false;
     function notice(message) {
         if (closed) return;
         cacheStatus.textContent = message;
         cacheStatus.hidden = false;
     }
-    const cache = createCache(account, token, () => notice("Local cache unavailable. Changes may not persist."));
+    const cache = createCache(user.id, token, () => notice("Local cache unavailable. Changes may not persist."));
     const active = new Dataset("active", cache, signal => repositories(request, false, signal), updateRepos, signOut);
     const archived = new Dataset("archived", cache, signal => repositories(request, true, signal), updateRepos, signOut);
     const orgs = new Dataset("organizations", cache, signal => organizations(request, signal), () => orgView.render(), signOut);
@@ -48,15 +51,32 @@ function showOverview(request, account, token) {
     const repoView = createView("repos", () => includeArchived.checked ? [active, archived] : [active]);
     const orgView = createView("orgs", () => [orgs]);
 
+    async function addRepository(repo) {
+        if (closed) return;
+        const item = overviewItem(repo);
+        await (item.archived ? archived : active).add(item);
+    }
+
+    async function accepted(repo) {
+        const [owner, name] = repo?.full_name?.split("/") ?? [repo?.owner?.login, repo?.name];
+        const { body } = await request(repoPath(owner, name));
+        await addRepository(body);
+    }
+
+    const inbox = invitationView(request, accepted, signOut, session.signal);
+    creationDialog(request, user, orgs, addRepository, signOut, session.signal);
+
     function updateRepos() {
         reconcile(active, archived);
         repoView.render();
     }
 
     function signOut(message) {
+        if (closed) return;
         closed = true;
+        session.abort();
         for (const dataset of all) dataset.cancel();
-        byId("repos-button").onclick = byId("orgs-button").onclick = null;
+        byId("repos-button").onclick = byId("orgs-button").onclick = byId("invitations-button").onclick = null;
         repoView.dispose();
         orgView.dispose();
         clear.onclick = includeArchived.onchange = null;
@@ -67,7 +87,7 @@ function showOverview(request, account, token) {
         tokenField.focus();
     }
 
-    for (const [name, view] of [["repos", repoView], ["orgs", orgView]]) {
+    for (const [name, view] of [["repos", repoView], ["orgs", orgView], ["invitations", inbox]]) {
         byId(name + "-button").onclick = event => {
             event.preventDefault();
             selectView(name);
@@ -103,6 +123,7 @@ function showOverview(request, account, token) {
     byId("repos-button").focus();
     repoView.load();
     orgView.load();
+    inbox.load();
 }
 
 form.addEventListener("submit", async event => {
@@ -111,10 +132,11 @@ form.addEventListener("submit", async event => {
     button.disabled = true;
     status.textContent = "Connecting to GitHub…";
     const token = tokenField.value.trim();
-    const request = createClient(token);
-    let account;
+    const session = new AbortController();
+    const request = createClient(token, session.signal);
+    let user;
     try {
-        account = await authenticate(request);
+        user = await currentUser(request);
     } catch (error) {
         status.textContent = error instanceof GitHubError ? error.message
             : "Could not reach GitHub. Check your connection and try again.";
@@ -124,5 +146,5 @@ form.addEventListener("submit", async event => {
     }
     tokenField.value = "";
     form.remove();
-    showOverview(request, account, token);
+    showOverview(request, user, token, session);
 });

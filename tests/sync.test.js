@@ -167,3 +167,22 @@ test("permissions hide only the affected list until a successful retry", async (
     await archived.load(true);
     assert.deepEqual(collect([active, archived], "").matches, [old, added]);
 });
+
+test("targeted additions survive older refreshes without extending cache freshness", async () => {
+    const waiting = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const data = fixture(async function* () {
+        started.resolve();
+        await waiting.promise;
+        yield { items: [old] };
+    }, snapshot);
+    const loading = data.load(true);
+    await started.promise;
+    await data.add(added);
+    assert.equal(data.syncedAt, snapshot.syncedAt);
+    assert.deepEqual(data.cache.repaired[0], [old, added]);
+    waiting.resolve();
+    await loading;
+    assert.deepEqual(data.cache.saved[0], [old, added]);
+    assert.deepEqual([...data.items.values()], [old, added]);
+});

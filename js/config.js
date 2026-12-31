@@ -7,3 +7,13 @@ export const datasets = {
 };
 
 export const filterDelay = 100;
+
+export const invitationConfig = { maxAgeMs: 60 * 1000 };
+
+export const repositoryCreationConfig = {
+    defaultTemplate: { owner: "twyleg", repository: "template_project_blank" },
+    defaultVisibility: "private",
+    copyRepositorySettings: true,
+    copyBranchProtection: true,
+    defaultCollaborator: { username: "twyleg-agent", permission: "push", enabled: false },
+};

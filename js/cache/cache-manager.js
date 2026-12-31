@@ -60,14 +60,15 @@ export function createCache(account, token, warn) {
             }
         }
 
-        async function repair(items, syncedAt) {
+        // Concurrent invitation accepts must persist in the order they were applied.
+        let repairs = Promise.resolve();
+        function repair(items, syncedAt) {
             if (!ticket) return;
             const current = ticket;
-            try {
+            repairs = repairs.then(async () => {
                 await db.replaceIfCurrent(key, current, await encrypt(items, syncedAt));
-            } catch {
-                warn();
-            }
+            }).catch(warn);
+            return repairs;
         }
 
         return { read, begin, save, repair };
