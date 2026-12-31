@@ -1,283 +1,128 @@
 // Copyright (C) 2024 twyleg
 
+import { createClient, GitHubError } from "./api/client.js";
+import { authenticate, organizations } from "./api/rest.js";
+import { repositories } from "./api/graphql.js";
+import { createCache } from "./cache/cache-manager.js";
+import { Dataset, reconcile } from "./synchronization.js";
+import { createView } from "./view.js";
+
 // Expire the legacy host-only cookie without reading it.
-document.cookie = "token=; Max-Age=0; Path=/";
-
-function addReposListElement(headline, link, avatar_url, content, age) {
-    var reposListElement = document.getElementById("repos-list");
-
-    var aElement = document.createElement("a");
-    aElement.id = headline;
-    aElement.className = "list-group-item list-group-item-action d-flex gap-3 py-3";
-    aElement.setAttribute("aria-current", "true");
-    aElement.setAttribute("href", link);
-
-    var imgElement = document.createElement("img");
-    imgElement.className = "rounded-circle flex-shrink-0";
-    imgElement.setAttribute("src", avatar_url);
-    imgElement.setAttribute("alt", "img");
-    imgElement.setAttribute("width", "32");
-    imgElement.setAttribute("height", "32");
-
-    var layoutDivElement = document.createElement("div");
-    layoutDivElement.className = "d-flex gap-2 w-100 justify-content-between";
-
-    var containerDivElement = document.createElement("div");
-
-    var h6Element = document.createElement("h6");
-    h6Element.className = "mb-0";
-    h6Element.textContent = headline;
-
-    var pElement = document.createElement("p");
-    pElement.className = "mb-0 opacity-75";
-    pElement.textContent = content;
-
-    var ageSmallElement = document.createElement("small");
-    ageSmallElement.className = "opacity-50 text-nowrap";
-    ageSmallElement.textContent = age;
-
-    containerDivElement.appendChild(h6Element);
-    containerDivElement.appendChild(pElement);
-
-    layoutDivElement.appendChild(containerDivElement);
-    layoutDivElement.appendChild(ageSmallElement);
-
-    aElement.appendChild(imgElement);
-    aElement.appendChild(layoutDivElement);
-
-    reposListElement.appendChild(aElement);
+try {
+    document.cookie = "token=; Max-Age=0; Path=/";
+} catch {
+    // Browsers that block site storage may also block cookie deletion.
 }
 
-function clearReposListElements() {
-    var repoListElement = document.getElementById("repos-list");
-    repoListElement.replaceChildren();
-}
+const byId = id => document.getElementById(id);
+const form = byId("sign-in-form");
+const tokenField = byId("github-token");
+const button = byId("connect-button");
+const status = byId("sign-in-status");
+const nav = byId("overview-nav");
+const includeArchived = byId("include-archived");
+const clear = byId("clear-cache");
+const cacheStatus = byId("cache-status");
 
-function removeReposListElement(id) {
-    var repoListElement = document.getElementById("repos-list");
-    var repoListEntryElement = repoListElement.querySelector('#'+id);
-    repoListEntryElement.remove();
-}
-
-
-function addOrgsListElement(headline, link, avatar_url) {
-    var orgsListElement = document.getElementById("orgs-list");
-    
-    var aElement = document.createElement("a");
-    aElement.id = headline;
-    aElement.className = "list-group-item list-group-item-action d-flex gap-3 py-3";
-    aElement.setAttribute("aria-current", "true");
-    aElement.setAttribute("href", link);
-    
-    var imgElement = document.createElement("img");
-    imgElement.className = "rounded-circle flex-shrink-0";
-    imgElement.setAttribute("src", avatar_url);
-    imgElement.setAttribute("alt", "img");
-    imgElement.setAttribute("width", "32");
-    imgElement.setAttribute("height", "32");
-    
-    var layoutDivElement = document.createElement("div");
-    layoutDivElement.className = "d-flex gap-2 w-100 justify-content-between";
-    
-    var containerDivElement = document.createElement("div");
-    
-    var h6Element = document.createElement("h6");
-    h6Element.className = "mb-0";
-    h6Element.textContent = headline;
-    
-    containerDivElement.appendChild(h6Element);
-    
-    layoutDivElement.appendChild(containerDivElement);
-    
-    aElement.appendChild(imgElement);
-    aElement.appendChild(layoutDivElement);
-    
-    orgsListElement.appendChild(aElement);
-}
-
-function clearOrgsListElements() {
-    var orgsListElement = document.getElementById("orgs-list");
-    orgsListElement.replaceChildren();
-}
-
-function removeOrgsListElement(id) {
-    var orgsListElement = document.getElementById("orgs-list");
-    var orgsListEntryElement = orgsListElement.querySelector('#'+id);
-    orgsListEntryElement.remove();
-}
-
-
-function githubRequest(path, token) {
-    return fetch("https://api.github.com" + path, {
-        cache: "no-store",
-        credentials: "omit",
-        redirect: "error",
-        headers: {
-            "Accept": "application/vnd.github+json",
-            "Authorization": "Bearer " + token,
-            "X-GitHub-Api-Version": "2022-11-28",
-        },
-    });
-}
-
-async function getPages(path, token, options = {}) {
-    const items = [];
-    const perPage = 100;
-    for (let page = 1; ; page++) {
-        const params = new URLSearchParams({ ...options, per_page: perPage, page });
-        const response = await githubRequest(path + "?" + params, token);
-        if (!response.ok) {
-            throw new Error("GitHub list request failed");
-        }
-
-        const pageItems = await response.json();
-        items.push(...pageItems);
-        if (pageItems.length < perPage) {
-            return items;
-        }
+function selectView(name) {
+    for (const view of ["repos", "orgs"]) {
+        byId(view + "-list-div").hidden = name !== view;
+        const tab = byId(view + "-button");
+        tab.classList.toggle("active", name === view);
+        tab.setAttribute("aria-current", name === view ? "page" : "false");
     }
 }
 
-function getReposFilter() {
-    let filterInputFieldElement = document.getElementById("repos-filter-input-field");
-    return filterInputFieldElement.value;
-}
-
-function getOrgsFilter() {
-    let filterInputFieldElement = document.getElementById("orgs-filter-input-field");
-    return filterInputFieldElement.value;
-}
-
-function getRepoAgeInDays(repo) {
-    let updatedTimestamp = Date.parse(repo.pushed_at);
-    let dt = Date.now() - updatedTimestamp;
-    return Math.floor(dt / (1000 * 60 * 60 * 24));
-}
-
-
-async function showRepos(repos) {
-
-    let filter = getReposFilter();
-    clearReposListElements();
-
-    for (const repo of repos) {
-        if (repo.full_name.includes(filter)) {
-            let repoAgeInDays = getRepoAgeInDays(repo);
-            addReposListElement(repo.full_name, repo.html_url, repo.owner.avatar_url, repo.description, repoAgeInDays+"d");
-        }
+function showOverview(request, account, token) {
+    let closed = false;
+    function notice(message) {
+        if (closed) return;
+        cacheStatus.textContent = message;
+        cacheStatus.hidden = false;
     }
-}
+    const cache = createCache(account, token, () => notice("Local cache unavailable. Changes may not persist."));
+    const active = new Dataset("active", cache, signal => repositories(request, false, signal), updateRepos, signOut);
+    const archived = new Dataset("archived", cache, signal => repositories(request, true, signal), updateRepos, signOut);
+    const orgs = new Dataset("organizations", cache, signal => organizations(request, signal), () => orgView.render(), signOut);
+    const all = [active, archived, orgs];
+    const repoView = createView("repos", () => includeArchived.checked ? [active, archived] : [active]);
+    const orgView = createView("orgs", () => [orgs]);
 
-async function showOrgs(orgs) {
-
-    let filter = getOrgsFilter();
-    clearOrgsListElements();
-
-    for (const org of orgs) {
-        if (org.login.includes(filter)) {
-            addOrgsListElement(org.login, `https://github.com/orgs/${org.login}/repositories`, org.avatar_url);
-        }
-    }
-}
-
-function showOverview(token) {
-    const reposButton = document.getElementById("repos-button");
-    const orgsButton = document.getElementById("orgs-button");
-    const reposView = document.getElementById("repos-list-div");
-    const orgsView = document.getElementById("orgs-list-div");
-
-    function selectView(showingRepos) {
-        reposView.hidden = !showingRepos;
-        orgsView.hidden = showingRepos;
-        reposButton.classList.toggle("active", showingRepos);
-        orgsButton.classList.toggle("active", !showingRepos);
-        reposButton.setAttribute("aria-current", showingRepos ? "page" : "false");
-        orgsButton.setAttribute("aria-current", showingRepos ? "false" : "page");
+    function updateRepos() {
+        reconcile(active, archived);
+        repoView.render();
     }
 
-    reposButton.onclick = (event) => {
-        event.preventDefault();
-        selectView(true);
-    };
-    orgsButton.onclick = (event) => {
-        event.preventDefault();
-        selectView(false);
-    };
+    function signOut(message) {
+        closed = true;
+        for (const dataset of all) dataset.cancel();
+        byId("repos-button").onclick = byId("orgs-button").onclick = null;
+        repoView.dispose();
+        orgView.dispose();
+        clear.onclick = includeArchived.onchange = null;
+        nav.hidden = cacheStatus.hidden = true;
+        selectView(null);
+        status.textContent = message;
+        document.body.append(form);
+        tokenField.focus();
+    }
 
-    for (const [view, label, load, render] of [
-        ["repos", "repositories", () => getPages("/user/repos", token, { sort: "full_name" }), showRepos],
-        ["orgs", "organizations", () => getPages("/user/orgs", token), showOrgs],
-    ]) {
-        const reloadButton = document.getElementById(view + "-reload-button");
-        const spinner = document.getElementById(view + "-loading-spinner");
-        const status = document.getElementById(view + "-load-status");
-        const filter = document.getElementById(view + "-filter-input-field");
-        let items = [];
-        let filterTimeout;
-
-        async function reload() {
-            reloadButton.disabled = true;
-            spinner.hidden = false;
-            status.textContent = "";
-            try {
-                items = await load();
-                await render(items);
-            } catch {
-                status.textContent = "Could not load " + label + ". Use Reload to try again.";
-            } finally {
-                spinner.hidden = true;
-                reloadButton.disabled = false;
-            }
-        }
-
-        reloadButton.onclick = reload;
-        filter.oninput = () => {
-            clearTimeout(filterTimeout);
-            filterTimeout = setTimeout(() => render(items), 500);
+    for (const [name, view] of [["repos", repoView], ["orgs", orgView]]) {
+        byId(name + "-button").onclick = event => {
+            event.preventDefault();
+            selectView(name);
+            view.load();
         };
-        reload();
     }
 
-    document.getElementById("overview-nav").hidden = false;
-    selectView(true);
-    reposButton.focus();
+    includeArchived.checked = false;
+    includeArchived.onchange = () => {
+        if (includeArchived.checked) archived.load();
+        else archived.pause();
+        repoView.render();
+    };
+
+    clear.onclick = async () => {
+        if (!confirm("Remove cached repositories and organizations for ALL accounts and tokens in this browser? Your login and saved passwords will be kept.")) return;
+        clear.disabled = true;
+        for (const dataset of all) dataset.cancel();
+        repoView.render();
+        orgView.render();
+        try {
+            await cache.clear();
+            notice("Cache cleared. Current lists remain in memory. Refresh each view to save fresh data.");
+        } catch {
+            notice("Could not clear the local cache. Check your browser’s storage settings.");
+        } finally {
+            clear.disabled = false;
+        }
+    };
+
+    nav.hidden = false;
+    selectView("repos");
+    byId("repos-button").focus();
+    repoView.load();
+    orgView.load();
 }
 
-document.addEventListener("DOMContentLoaded", function () {
-    const form = document.getElementById("sign-in-form");
-    const tokenField = document.getElementById("github-token");
-    const button = document.getElementById("connect-button");
-    const status = document.getElementById("sign-in-status");
-
-    form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        if (button.disabled) {
-            return;
-        }
-
-        const token = tokenField.value.trim();
-        button.disabled = true;
-        status.textContent = "Connecting to GitHub…";
-
-        let response;
-        try {
-            response = await githubRequest("/user", token);
-        } catch {
-            status.textContent = "Could not reach GitHub. Check your connection and try again.";
-            button.disabled = false;
-            return;
-        }
-
-        if (!response.ok) {
-            status.textContent = response.status === 401
-                ? "GitHub rejected the personal access token. Check whether it is valid and try again."
-                : "GitHub could not validate the personal access token. Try again.";
-            button.disabled = false;
-            return;
-        }
-
-        tokenField.value = "";
-        form.remove();
-        showOverview(token);
-    });
+form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    status.textContent = "Connecting to GitHub…";
+    const token = tokenField.value.trim();
+    const request = createClient(token);
+    let account;
+    try {
+        account = await authenticate(request);
+    } catch (error) {
+        status.textContent = error instanceof GitHubError ? error.message
+            : "Could not reach GitHub. Check your connection and try again.";
+        return;
+    } finally {
+        button.disabled = false;
+    }
+    tokenField.value = "";
+    form.remove();
+    showOverview(request, account, token);
 });
