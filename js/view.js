@@ -25,21 +25,28 @@ export function collect(datasets, filter) {
     return { matches, archived, count: included.size };
 }
 
-function element(tag, classes, text = "") {
+export function element(tag, classes, text = "") {
     const node = document.createElement(tag);
     node.className = classes;
     node.textContent = text;
     return node;
 }
 
-function row(item) {
-    const link = element("a", "list-group-item list-group-item-action d-flex gap-3 py-3");
-    link.href = item.url;
+export function avatarImage(url, size = 32) {
     const avatar = element("img", "rounded-circle flex-shrink-0");
     avatar.alt = "";
-    avatar.width = avatar.height = 32;
+    avatar.width = avatar.height = size;
     avatar.loading = "lazy";
-    if (item.avatarUrl.startsWith("https://")) avatar.src = item.avatarUrl;
+    avatar.onerror = () => { avatar.style.visibility = "hidden"; };
+    if (/^https:\/\/(avatars(?:[0-9]+)?\.githubusercontent\.com|github\.com)\//.test(url)) avatar.src = url;
+    else avatar.hidden = true;
+    return avatar;
+}
+
+function row(item) {
+    const link = element("a", "list-group-item list-group-item-action d-flex gap-3 py-3");
+    if (item.url.startsWith("https://github.com/")) link.href = item.url;
+    const avatar = avatarImage(item.avatarUrl);
 
     const details = element("div", "flex-grow-1 text-break");
     const heading = element("h6", "mb-0", title(item));

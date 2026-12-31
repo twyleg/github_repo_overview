@@ -30,9 +30,11 @@
         </a>
 
         <nav id="overview-nav" hidden>
-          <ul class="nav nav-pills">
+          <ul class="nav nav-pills gap-1">
             <li class="nav-item"><a href="#" id="repos-button" class="nav-link active" aria-current="page">Repos</a></li>
             <li class="nav-item"><a href="#" id="orgs-button" class="nav-link">Orgs</a></li>
+            <li class="nav-item"><a href="#" id="invitations-button" class="nav-link">Invitations <span id="invitation-count" class="badge text-bg-secondary" hidden></span></a></li>
+            <li class="nav-item"><button id="create-repository" type="button" class="btn btn-primary">Create repository</button></li>
             <li class="nav-item"><button id="clear-cache" type="button" class="btn btn-outline-secondary ms-2">Clear cache</button></li>
           </ul>
         </nav>
@@ -88,6 +90,70 @@
       </div>
       <button id="orgs-more" type="button" class="btn btn-link mx-4 my-2" hidden>Show more organizations</button>
     </div>
+
+    <div id="invitations-list-div" hidden>
+      <div class="d-flex flex-column p-4 gap-2">
+        <div class="input-group">
+          <input id="invitations-filter-input-field" class="form-control" type="search" placeholder="Filter invitations" aria-label="Filter invitations">
+          <button id="invitations-reload-button" type="button" class="btn btn-outline-primary">Refresh</button>
+        </div>
+        <div id="invitations-load-status" class="small text-body-secondary" role="status"></div>
+        <div id="invitation-notice" class="text-break" role="status"></div>
+        <div id="invitations-list" class="list-group w-auto mx-0"></div>
+      </div>
+    </div>
+
+    <dialog id="creation-dialog" class="modal-content border rounded-3 bg-body text-body p-0" aria-labelledby="creation-title">
+      <form id="creation-form" autocomplete="off">
+        <div class="modal-header border-bottom p-3">
+          <h2 class="fs-5 mb-0" id="creation-title">Create repository</h2>
+          <button type="button" class="btn-close" aria-label="Close" id="creation-close"></button>
+        </div>
+        <div class="modal-body p-3">
+          <fieldset id="creation-fields">
+            <label class="form-label" for="creation-name">Repository name</label>
+            <input id="creation-name" class="form-control" required maxlength="100" autocapitalize="none" spellcheck="false">
+            <div class="d-flex align-items-center gap-2 my-2">
+              <strong class="text-break" id="creation-preview"></strong>
+              <select id="creation-visibility" class="form-select form-select-sm w-auto ms-auto" aria-label="Visibility">
+                <option value="private">Private</option>
+                <option value="public">Public</option>
+              </select>
+            </div>
+            <label class="form-label" for="creation-description">Description (optional)</label>
+            <input id="creation-description" class="form-control" maxlength="350">
+            <div class="form-check my-3">
+              <input id="creation-invite" type="checkbox" class="form-check-input">
+              <label class="form-check-label" id="creation-invite-label" for="creation-invite"></label>
+            </div>
+            <details id="creation-advanced">
+              <summary>Advanced settings</summary>
+              <label class="form-label mt-2" for="creation-owner">Owner</label>
+              <select class="form-select" id="creation-owner" required></select>
+              <div class="form-text">Organization creation rights are checked on submission.</div>
+              <label class="form-label mt-2" for="creation-template">Template</label>
+              <input class="form-control mb-2" id="creation-template" readonly>
+              <div class="form-check">
+                <input id="creation-settings" type="checkbox" class="form-check-input">
+                <label class="form-check-label" for="creation-settings">Copy repository settings</label>
+              </div>
+              <div class="form-check">
+                <input id="creation-protection" type="checkbox" class="form-check-input">
+                <label class="form-check-label" for="creation-protection">Copy branch protection rules and rulesets</label>
+              </div>
+            </details>
+          </fieldset>
+          <div id="creation-progress" class="small" aria-live="polite"></div>
+          <div id="creation-result" class="mt-2 text-break" role="status"></div>
+        </div>
+        <div class="modal-footer gap-2 p-2 border-top">
+          <a id="creation-open" class="btn btn-outline-primary" target="_blank" rel="noopener noreferrer" hidden>Open repository</a>
+          <button type="button" class="btn btn-outline-secondary" id="creation-another" hidden>Create another</button>
+          <button type="button" class="btn btn-secondary" id="creation-cancel">Close</button>
+          <button type="submit" class="btn btn-primary" id="creation-submit">Create</button>
+        </div>
+      </form>
+    </dialog>
 
   </body>
 </html>
