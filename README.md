@@ -1,18 +1,12 @@
-# Github Repo Overview
+# GitHub Repo Overview
 
 **[twyleg.github.io/github_repo_overview](https://twyleg.github.io/github_repo_overview)**
 
-I noticed that GitHub often misses repositories when I use the quick search on the left sidebar.
+Find repositories across your GitHub account and organizations in a single searchable list. Open a repository, check an invitation or start a new project from a template without switching organization contexts.
 
-I also work on various different organizations and the GitHub search wants me to switch Orgs before I can search for a particular repo. It's only a few clicks but it annoys me in my day to day work.
+![Repository overview in light mode with synthetic data](docs/img/png/repositories.png)
 
-There might be a better search function already existing (on the GitHub page itself or somewhere else) but I was looking for a use case for bootstrap anyway so I decided to write a little repo overview myself.
-
-![screenshot static](docs/img/png/screenshot_0.png)
-
-Earlier version in action
-
-![screenshot animated](docs/img/gif/example.gif)
+[Dark mode](docs/img/png/dark.png) · [Mobile overview](docs/img/png/mobile.png) · [Sign-in screen](docs/img/png/login.png) · [Before and after](docs/interface.md)
 
 ## Authentication and permissions
 
@@ -52,17 +46,38 @@ A fine-grained token is tied to one resource owner. A token restricted to select
 
 ## Using the overview
 
-**Repos** starts with active repositories. Type part of an owner or repository name to filter locally, ignoring case. Search includes all loaded rows, even those below the visible list. **Include archived repositories** loads a separate list on demand and adds an **Archived** badge to its links. Unchecking the box immediately hides those rows and pauses further archive requests. Checking it again preserves the filter and resumes any unfinished download. Each page starts unchecked.
+The header stays visible while you scroll. **Repos** lists accessible repositories, **Orgs** links to each organization's repositories on GitHub, and **Invitations** shows incoming invitations. Each view keeps its own search. **Create repository** appears as **+** on narrow screens.
 
-**Refresh** in Repos updates active repositories and, when included, archives. **Refresh** in Orgs updates only organizations. Each status line shows progress and the last successful update. Hover over a repository status line after a download for its query cost and remaining points. On a temporary failure the last complete list stays available. Use Refresh to retry after any indicated rate limit. An explicit permission denial hides the affected list until a successful refresh.
+### Search and navigation
 
-**Clear cache** asks before removing all of this app's stored lists on this browser origin, including other accounts and old tokens. It cancels pending updates and leaves completed lists in memory. Refresh to save new snapshots. Sign-in and saved passwords are unaffected.
+On desktop, sign-in puts the cursor in repository search. Type any part of an owner or repository name, including `owner/name`. Search ignores case and includes all loaded rows, even those below the visible list. Open a row directly or use your browser's usual shortcuts to open it in a new tab. Hover over the last push time for the exact date and time.
+
+| Shortcut | Action |
+| --- | --- |
+| `/` | Focus search outside an input. Within search you can still type a slash. |
+| `Ctrl+K` or `Cmd+K` | Focus search and select the query when the browser allows it. |
+| `Escape` | Dismiss the active menu or dialog, collapse focused sync details, or clear the current search. |
+| `Enter` | Submit sign-in or create a repository from the name field. |
+
+**Include archived** loads a separate list on demand and adds an **Archived** badge to its links. Unchecking the box immediately hides those rows and pauses further archive requests. Checking it again preserves the filter and resumes any unfinished download. Each session starts unchecked.
+
+### Synchronization
+
+**Refresh** updates the selected view, including archives when enabled in Repos. Expand the **Updated** or **Updating** line for exact timestamps, freshness, active and archived counts, and GraphQL cost and remaining points when available. Background refreshes leave the last complete list searchable. If a refresh fails, use **Retry** after any indicated rate limit. An explicit permission denial hides the affected dataset until a successful refresh.
+
+### Account menu
+
+Select the avatar at the top right to see the authenticated username and open the GitHub profile.
+
+- **Appearance** offers Light, Dark and System. System follows changes to the device theme. The browser remembers the choice locally when storage is available.
+- **Clear local cache** asks before removing all of this app's stored lists on this browser origin, including other accounts and old tokens. It cancels pending updates and leaves completed lists in memory. Refresh to save new snapshots. Sign-in and saved passwords are unaffected.
+- **Disconnect** cancels outstanding requests, clears the current session and returns to sign-in. Encrypted snapshots and password-manager entries stay in place. Finish any creation work first. Disconnecting cannot undo operations GitHub has already completed.
 
 ## Create a repository
 
 Select **Create repository**, type a name and press Enter. The preview shows the destination. Escape closes the dialog. The default destination is your authenticated account and visibility starts at **Private**, even for a public template. Public creation requires selecting **Public**. Add a description or select **Add twyleg-agent as a collaborator with write access** if needed.
 
-![Create repository with advanced settings expanded](docs/img/png/create-repository.png)
+![Repository creation form with the default private visibility](docs/img/png/create-repository.png)
 
 **Advanced settings** shows the template and lets you select a loaded organization or turn off either copy step. The app checks organization creation rights with GitHub before generation. Organization policy can still prohibit a particular visibility. Edit `repositoryCreationConfig` in [js/config.js](js/config.js) to change the template, defaults or collaborator. The UI offers one template at a time.
 
@@ -121,17 +136,19 @@ Serve the checkout over HTTPS or localhost for Web Crypto. For example, run `pyt
 
 Run `npm test` with Node.js 22 or newer. These tests use built-in Node APIs, dummy credentials and mock responses. For optional browser checks, install Playwright locally and run the following from the checkout.
 
-    npm install --no-save --package-lock=false playwright
+    npm install --no-save --package-lock=false playwright bootstrap@5.3.2
     npx playwright install firefox chromium
+    export BOOTSTRAP_CSS=node_modules/bootstrap/dist/css/bootstrap.min.css
     node tests/browser.mjs
+    node tests/visual.mjs
 
-The browser suite uses temporary profiles, intercepts network requests and exercises real Web Crypto and IndexedDB across restarts. External styles are stubbed unless `BOOTSTRAP_CSS` points to a local copy of the Bootstrap CSS version from index.html. It checks login, Enter submission, creation, inbox actions and the resulting encrypted cache across reloads. No real GitHub repositories or invitations are used. Verify password-manager saving and autofill interactively in Firefox.
+The browser suite uses temporary profiles, intercepts network requests and exercises real Web Crypto and IndexedDB across restarts. The integration suite checks login, shortcuts, account controls, creation, inbox actions, disconnect and the encrypted cache across reloads. It stubs external styles if `BOOTSTRAP_CSS` is unset. The visual suite requires real Bootstrap CSS and verifies both stylesheets, viewport overflow, incremental rendering and filtering of 5,000 synthetic repositories, error recovery and background creation. Set `SCREENSHOTS` to an output directory to capture the Chromium views with `node tests/visual.mjs`. No real GitHub repositories or invitations are used. Verify password-manager saving and autofill interactively in Firefox.
 
 The repository query was validated against GitHub's [public GraphQL schema](https://docs.github.com/en/graphql/overview/public-schema). Mocked tests compare the combined IDs with representative REST fixtures. Live account coverage remains unverified. To check a specific PAT, compare the union of both GraphQL ID sets with `node_id` from all pages of `GET /user/repos` for the same credentials, including private team and outside-collaborator repositories. The app has no REST repository fallback.
 
 ## Performance
 
-A local comparison used headless Firefox 162.0.1 on Linux (Intel i7-6700HQ), Bootstrap 5.3.2 and synthetic data for 400 active and 600 archived repositories. The mock added 30 ms per repository response. Times below are medians of three runs, measured at animation frames starting with the successful authentication response or the checkbox change. The previous loader came from `1043015`. These numbers describe the fixture and machine. Actual GitHub latency, payloads and costs will vary.
+A comparison before the interface redesign used headless Firefox 162.0.1 on Linux (Intel i7-6700HQ), Bootstrap 5.3.2 and synthetic data for 400 active and 600 archived repositories. The mock added 30 ms per repository response. Times below are medians of three runs, measured at animation frames starting with the successful authentication response or the checkbox change. The previous loader came from `1043015`. These numbers describe the fixture and machine. Actual GitHub latency, payloads and costs will vary.
 
 | Measurement | Previous REST | GraphQL, cold | GraphQL, fresh cache |
 | --- | ---: | ---: | ---: |

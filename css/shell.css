@@ -1,0 +1,126 @@
+.frame { width: min(91%, 90rem); margin-inline: auto; }
+#overview-nav {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.bar, .brand, nav, nav a, #account summary, .account-panel :is(a, button, legend) {
+  display: flex;
+  align-items: center;
+  gap: var(--sm);
+}
+.bar { min-height: 4rem; gap: var(--xl); }
+.brand { font-size: 1.06rem; letter-spacing: -.035em; font-weight: 700; }
+nav { align-self: stretch; margin-right: auto; gap: var(--xl); margin-left: var(--lg); }
+nav a {
+  align-self: stretch;
+  position: relative;
+  color: var(--muted);
+  text-decoration: none;
+  font-weight: 550;
+}
+nav a[aria-current] { color: var(--accent); }
+nav a[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: var(--primary);
+  border-radius: 4px 4px 0 0;
+}
+#invitation-count {
+  min-width: 1.3rem;
+  padding: .08rem .36rem;
+  text-align: center;
+  font-size: .75rem;
+  font-weight: 650;
+  border-radius: 1rem;
+  color: var(--accent);
+  background: var(--tint);
+}
+#invitation-count.unknown { color: var(--caution); background: var(--soft); border: 1px solid var(--control); }
+#account { position: relative; border-left: 1px solid var(--line); padding-left: var(--xl); }
+#account summary { height: 2.4rem; gap: .3rem; }
+#account .avatar { border-radius: 50%; }
+#account summary .icon { width: 1rem; }
+summary::-webkit-details-marker { display: none; }
+.account-panel, .notice {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.account-panel {
+  position: absolute;
+  top: calc(100% + .6rem);
+  right: 0;
+  width: min(17rem, 92vw);
+  padding: var(--sm);
+  max-height: calc(100dvh - 5rem);
+  overflow: auto;
+  z-index: 2;
+}
+#account-name { display: block; padding: var(--sm) var(--md) 0; }
+.account-panel :is(a, button, legend) {
+  color: inherit;
+  text-decoration: none;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: var(--sm) var(--md);
+  border-radius: var(--sm);
+  font-size: .875rem;
+  margin: 0;
+}
+.account-panel :is(a, button):hover { background: var(--hover); }
+.account-panel fieldset { border-block: 1px solid var(--line); margin-block: var(--xs); padding: var(--xs) 0 var(--md); }
+.choices { display: flex; padding: 3px; border-radius: var(--sm); background: var(--canvas); }
+.choices label { flex: 1; text-align: center; padding: .4rem; border-radius: .4rem; font-size: .82rem; }
+.choices input { position: absolute; opacity: 0; width: 1px; }
+.choices label:has(:checked) { color: var(--accent); background: var(--surface); box-shadow: 0 0 0 1px var(--control); font-weight: 650; }
+#notifications {
+  position: fixed;
+  bottom: var(--lg);
+  right: var(--lg);
+  width: min(25rem, 100% - 2rem);
+  max-height: 40dvh;
+  overflow: auto;
+  display: grid;
+  gap: var(--sm);
+  z-index: 4;
+}
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--md);
+  padding: var(--sm) var(--sm) var(--sm) var(--lg);
+  border-left: 3px solid currentColor;
+}
+.notice span { flex: 1; color: var(--ink); }
+@media (max-width: 65rem) {
+  .frame { width: calc(100% - 2rem); }
+  .bar, nav { gap: var(--lg); }
+  nav { margin-left: 0; }
+  #account { padding-left: var(--lg); }
+}
+@media (max-width: 56rem) {
+  .bar { flex-wrap: wrap; padding-top: var(--sm); gap: 0 var(--md); }
+  .brand { margin-right: auto; }
+  nav { order: 1; width: 100%; min-height: 2.9rem; }
+  #account { padding-left: var(--md); }
+}
+@media (max-width: 35rem) {
+  .frame { width: calc(100% - 1.5rem); }
+  nav { justify-content: space-between; gap: var(--xs); font-size: .84rem; }
+  nav a { gap: .3rem; }
+  #account { padding: 0; border: none; }
+  #create-repository { width: 2.6rem; height: 2.6rem; padding: 0; }
+  #create-repository span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  #create-repository .icon { width: 1.4rem; height: 1.4rem; }
+}
+@media (max-width: 23rem) {
+  nav .icon, #account summary .icon { display: none; }
+  .bar .brand { font-size: .94rem; }
+}

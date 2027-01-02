@@ -1,18 +1,8 @@
-import { filterDelay } from "../config.js";
-import { avatarImage, element } from "../view.js";
+import { avatarImage, bindSearch, byId, element, emptyState, icon, identifier, notify, timestamp, visibility } from "../ui.js";
+import { createStatus } from "../status.js";
 import { Inbox, matchesInvitation } from "./invitation-service.js";
 
-const byId = id => document.getElementById(id);
 const permissions = { push: "Write", pull: "Read", admin: "Admin", maintain: "Maintain", triage: "Triage", write: "Write", read: "Read" };
-
-function received(value) {
-    const date = Date.parse(value);
-    if (!Number.isFinite(date)) return "Date unavailable";
-    const seconds = Math.max(0, (Date.now() - date) / 1000);
-    const [unit, scale] = seconds >= 86400 ? ["day", 86400] : seconds >= 3600 ? ["hour", 3600] : ["minute", 60];
-    const age = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(-Math.floor(seconds / scale), unit);
-    return new Date(date).toLocaleDateString() + " · " + age;
-}
 
 function githubLink(label, path) {
     const link = element("a", "text-break", label);
@@ -26,32 +16,69 @@ function githubLink(label, path) {
 
 function row(item, inbox) {
     const { id, inviter, repository: repo } = item;
-    const entry = element("div", "list-group-item py-3 d-flex flex-column flex-md-row gap-3 align-items-md-center");
-    const details = element("div", "flex-grow-1 text-break");
-    const title = element("div", "d-flex flex-wrap gap-2 align-items-center fw-semibold");
+    const entry = element("article", "invitation");
+    const details = element("div", "description");
+    const title = element("h2", "entry-title");
     const name = repo?.full_name ?? (repo?.owner?.login && repo.name ? repo.owner.login + "/" + repo.name : null);
-    title.append(avatarImage(repo?.owner?.avatar_url), githubLink(name ?? repo?.name ?? "Repository unavailable", name));
-    const visibility = repo?.visibility ?? (typeof repo?.private === "boolean" && (repo.private ? "private" : "public"));
-    if (visibility) title.append(element("span", "badge text-bg-secondary text-capitalize", visibility));
+    const link = githubLink("", name);
+    link.append(identifier(name ?? repo?.name ?? "Repository unavailable"));
+    title.append(link);
+    const access = repo?.visibility ?? (typeof repo?.private === "boolean" && (repo.private ? "private" : "public"));
+    if (access) title.append(visibility(access));
     details.append(title);
-    if (repo?.description) details.append(element("div", "mt-1 text-body-secondary", repo.description));
-    const info = element("div", "mt-2 small d-flex flex-wrap gap-2 align-items-center");
-    info.append("Invited by", avatarImage(inviter?.avatar_url, 20), githubLink(inviter?.login ?? "Unknown", inviter?.login),
-        " · ", permissions[item.permissions] ?? item.permissions ?? "Access unknown", " · ", received(item.created_at));
-    if (item.expired) info.append(" · Expired");
-    else if (Number.isFinite(Date.parse(item.expires_at))) info.append(" · Expires " + new Date(item.expires_at).toLocaleString());
+    if (repo?.description) {
+        const description = element("p", "", repo.description);
+        description.title = repo.description;
+        details.append(description);
+    }
+    const info = element("div", "invitation-info");
+    const by = element("span", "", "Invited by ");
+    by.append(githubLink(inviter?.login ?? "Unknown", inviter?.login));
+    const level = permissions[item.permissions] ?? item.permissions;
+    info.append(by, element("span", "", level ? level + " access" : "Access unknown"),
+        Number.isFinite(Date.parse(item.created_at)) ? timestamp(item.created_at, "Invited") : element("span", "", "Date unavailable"));
+    if (item.expired) info.append(element("span", "error", "Expired"));
+    else if (Number.isFinite(Date.parse(item.expires_at))) info.append(element("span", "", "Expires " + new Date(item.expires_at).toLocaleString()));
     details.append(info);
-    if (inbox.errors.has(id)) details.append(element("div", "text-danger-emphasis", inbox.errors.get(id)));
-    const buttons = element("div", "d-flex gap-3");
-    for (const accept of [true, false]) {
-        const action = element("button", accept ? "btn btn-success" : "btn btn-outline-danger", accept ? "Accept" : "Decline");
-        action.disabled = inbox.busy.has(id);
+    const error = element("div", "error");
+    error.role = "alert";
+    details.append(error);
+    const buttons = element("div", "actions");
+    buttons.setAttribute("role", "group");
+    buttons.setAttribute("aria-label", name ?? "Invitation");
+    const actions = [
+        { key: "accept", label: "Accept", pending: "Accepting…", symbol: "check" },
+        { key: "decline", label: "Decline", pending: "Declining…", symbol: "close" },
+    ];
+    buttons.setAttribute("aria-live", "polite");
+    for (const { key, symbol, label } of actions) {
+        const accept = key === "accept";
+        const action = element("button", accept ? "btn btn-primary" : "btn decline");
+        action.append(icon(symbol), element("span", "", label));
         action.onclick = () => inbox.act(item, accept);
         buttons.append(action);
     }
-    if (inbox.busy.has(id)) details.append(inbox.busy.get(id));
-    entry.append(details, buttons);
-    return entry;
+    entry.append(avatarImage(repo?.owner?.avatar_url, repo?.owner?.login), details, buttons);
+    let previousBusy, previousError;
+    return {
+        entry,
+        update() {
+            const busy = inbox.busy.get(id);
+            const message = inbox.errors.get(id);
+            if (previousBusy === busy && previousError === message) return;
+            previousBusy = busy;
+            previousError = message;
+            for (const [i, button] of [...buttons.children].entries()) {
+                const { key, symbol, pending, label } = actions[i];
+                const active = busy === key;
+                button.setAttribute("aria-disabled", String(!!busy));
+                button.classList.toggle("loading", active);
+                button.firstChild.replaceWith(icon(active ? "refresh" : symbol));
+                button.lastChild.textContent = active ? pending : label;
+            }
+            error.textContent = message ?? "";
+        },
+    };
 }
 
 export function invitationView(request, accepted, signOut, signal) {
@@ -60,50 +87,63 @@ export function invitationView(request, accepted, signOut, signal) {
     const refresh = byId("invitations-reload-button");
     const count = byId("invitation-count");
     const status = byId("invitations-load-status");
+    const showStatus = createStatus(status, refresh);
     const list = byId("invitations-list");
-    const notice = byId("invitation-notice");
-    let timer;
+    const rows = new Map();
 
     function render() {
         if (signal.aborted) return;
         const top = window.scrollY;
         const items = inbox.items.filter(item => !filter.value || matchesInvitation(item, filter.value));
-        count.hidden = !inbox.error && !inbox.items.length;
-        count.textContent = inbox.error ? "!" : inbox.items.length ? String(inbox.items.length) : "";
+        const total = inbox.items.length;
+        count.hidden = !inbox.error && !total;
+        count.textContent = inbox.error ? "!" : total ? String(total) : "";
         count.title = inbox.error || "Pending invitations";
+        count.classList.toggle("unknown", !!inbox.error);
         refresh.disabled = !!inbox.loading;
-        refresh.textContent = inbox.error ? "Retry" : "Refresh";
-        notice.textContent = inbox.notice;
-        const lines = [];
-        if (inbox.loading) lines.push("Loading repository invitations…");
-        if (inbox.error) lines.push(inbox.error);
-        if (filter.value) lines.push(`${items.length} of ${inbox.items.length} invitations`);
-        if (!items.length && !inbox.error && !inbox.loading) {
-            lines.push(inbox.items.length ? "No invitations match your search." : "No pending repository invitations.");
+        if (inbox.notice) {
+            notify(inbox.notice, inbox.noticeType);
+            inbox.notice = "";
         }
-        status.textContent = lines.join(" · ");
-        list.replaceChildren(...items.map(item => row(item, inbox)));
+        const label = inbox.error ? "Invitations" : (filter.value ? items.length + " of " : "") + total + (total === 1 ? " invitation" : " invitations");
+        const { syncedAt, error, loading, fresh } = inbox;
+        const state = showStatus([{ name: "invitations", syncedAt, error, loading, fresh }], label, total);
+        if (!items.length && !inbox.error && !inbox.loading) {
+            state.append(total
+                ? emptyState("No invitations match your search.", "Clear search", () => filter.parentElement.querySelector(".clear").click())
+                : emptyState("No pending repository invitations."));
+        }
+        const wanted = new Set(items);
+        for (const [item, row] of rows) {
+            if (wanted.has(item)) continue;
+            if (row.entry.contains(document.activeElement)) filter.focus({ preventScroll: true });
+            row.entry.remove();
+            rows.delete(item);
+        }
+        let next = list.firstChild;
+        for (const item of items) {
+            if (!rows.has(item)) rows.set(item, row(item, inbox));
+            const current = rows.get(item);
+            current.update();
+            if (current.entry !== next) list.insertBefore(current.entry, next);
+            next = current.entry.nextSibling;
+        }
         if (!byId("invitations-list-div").hidden) window.scrollTo({ top, behavior: "instant" });
     }
 
-    filter.oninput = () => {
-        clearTimeout(timer);
-        timer = setTimeout(render, filterDelay);
-    };
+    const unbind = bindSearch("invitations", render);
     refresh.onclick = () => inbox.load(true);
     document.addEventListener("visibilitychange", () => {
         if (!document.hidden) inbox.load();
     }, { signal });
     signal.addEventListener("abort", () => {
-        clearTimeout(timer);
-        filter.oninput = refresh.onclick = null;
-        filter.value = count.textContent = notice.textContent = status.textContent = "";
+        unbind();
+        refresh.onclick = null;
+        count.hidden = true;
+        count.title = count.textContent = status.textContent = "";
         list.replaceChildren();
+        rows.clear();
+        inbox.items = [];
     });
-    return {
-        load() {
-            render();
-            return inbox.load();
-        },
-    };
+    return { load: () => inbox.load() };
 }

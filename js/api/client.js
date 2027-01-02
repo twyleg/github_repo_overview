@@ -20,9 +20,12 @@ export function explain(error) {
 }
 
 export function createClient(token, session) {
+    // A background retry may still be waiting on a timer when the user disconnects.
+    session?.addEventListener("abort", () => { token = ""; }, { once: true });
     const blockedUntil = { rest: 0, graphql: 0 };
 
     return async function request(url, signal, options = {}) {
+        session?.throwIfAborted();
         const target = new URL(url, "https://api.github.com");
         check(target.origin === "https://api.github.com" && !target.username && !target.password);
         const { api = "rest", method = "GET", body: payload, query, variables } = options;
