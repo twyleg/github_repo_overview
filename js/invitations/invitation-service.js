@@ -15,6 +15,7 @@ export class Inbox {
     syncedAt = null;
     error = "";
     notice = "";
+    noticeType = "success";
 
     constructor(request, changed, accepted, signOut) {
         this.request = request;
@@ -23,9 +24,13 @@ export class Inbox {
         this.signOut = signOut;
     }
 
+    get fresh() {
+        return this.syncedAt !== null && Date.now() - this.syncedAt < invitationConfig.maxAgeMs;
+    }
+
     async load(force = false) {
         if (this.loading) return;
-        if (!force && this.syncedAt && Date.now() - this.syncedAt < invitationConfig.maxAgeMs) return;
+        if (!force && this.fresh) return;
         this.loading = true;
         this.error = "";
         this.changed();
@@ -53,7 +58,7 @@ export class Inbox {
     async act(item, accept) {
         const { id, repository } = item;
         if (this.busy.has(id) || this.handled.has(id) || !this.items.some(entry => entry.id === id)) return;
-        this.busy.set(id, accept ? "Accepting…" : "Declining…");
+        this.busy.set(id, accept ? "accept" : "decline");
         this.errors.delete(id);
         this.notice = "";
         this.changed();
@@ -63,6 +68,7 @@ export class Inbox {
             this.busy.delete(id);
             if (error.kind === "auth") return this.signOut(error.message);
             if ([404, 410, 422].includes(error.status)) {
+                this.noticeType = "warning";
                 this.notice = "Invitation unavailable. It may have expired, been withdrawn or already been handled.";
                 this.syncedAt = null;
                 this.changed();
@@ -79,6 +85,7 @@ export class Inbox {
         this.busy.delete(id);
         this.items = this.items.filter(entry => entry.id !== id);
         const name = repository?.full_name ?? "repository";
+        this.noticeType = "success";
         this.notice = (accept ? "Accepted" : "Declined") + " invitation to " + name + ".";
         this.changed();
         if (accept) {
@@ -86,6 +93,7 @@ export class Inbox {
                 await this.accepted(repository);
             } catch (error) {
                 if (error.kind === "auth") return this.signOut(error.message);
+                this.noticeType = "warning";
                 this.notice = `Accepted invitation to ${name}. Could not update Repos. Refresh Repos to retry. ` + explain(error);
                 this.changed();
             }

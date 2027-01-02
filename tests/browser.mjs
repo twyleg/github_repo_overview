@@ -80,10 +80,10 @@ for (const browser of [firefox, chromium]) {
 
         const ready = async (count = 1) => {
             await page.waitForFunction(count =>
-                document.querySelectorAll("#repos-load-status div").length === count &&
-                [...document.querySelectorAll("#repos-load-status div, #orgs-load-status div")]
+                document.querySelectorAll("#repos-load-status .dataset").length === count &&
+                [...document.querySelectorAll("#repos-load-status .dataset, #orgs-load-status .dataset")]
                     .every(d => d.textContent.includes("Up to date")) &&
-                document.querySelector("#orgs-load-status div"), count);
+                document.querySelector("#orgs-load-status .dataset"), count);
         };
         const check = () => page.check("#include-archived");
         const uncheck = () => page.uncheck("#include-archived");
@@ -112,6 +112,9 @@ for (const browser of [firefox, chromium]) {
         });
 
         await start();
+        assert.equal(await page.getAttribute("#github-username", "autocomplete"), "username");
+        assert.equal(await page.getAttribute("#github-token", "autocomplete"), "current-password");
+        assert.equal(await page.getAttribute("#github-token", "name"), "password");
         blocked = "active";
         await login();
         await page.waitForSelector("#repos-list a");
@@ -119,6 +122,12 @@ for (const browser of [firefox, chromium]) {
         assert.equal(await page.locator("#repos-list p img").count(), 0);
         assert.equal(await page.isChecked("#include-archived"), false);
         assert.equal(await page.getAttribute("html", "data-bs-theme"), "dark");
+        if (await page.evaluate(() => matchMedia("(pointer:fine)").matches)) {
+            assert.equal(await page.evaluate(() => document.activeElement.id), "repos-filter-input-field");
+        }
+        await page.keyboard.type("Example/");
+        await page.keyboard.press("Escape");
+        assert.equal(await page.inputValue("#repos-filter-input-field"), "");
         await page.fill("#repos-filter-input-field", "REPO-001");
         await page.waitForSelector("#repos-list a", { state: "detached" });
         await releasePage();
@@ -128,16 +137,16 @@ for (const browser of [firefox, chromium]) {
 
         blocked = "archived";
         await check();
-        await page.waitForSelector("#repos-list .badge");
+        await page.waitForSelector("#repos-list .archive");
         await uncheck();
-        assert.equal(await page.locator("#repos-list .badge").count(), 0);
+        assert.equal(await page.locator("#repos-list .archive").count(), 0);
         await check();
         await releasePage();
         await ready(2);
         await uncheck();
         await check();
         assert.equal(await page.inputValue("#repos-filter-input-field"), "REPO-001");
-        assert.match(await page.textContent("#repos-load-status"), /100 of 202 repositories · 101 active · 101 archived/);
+        assert.match(await page.textContent("#repos-load-status"), /100 of 202 repositories.*101 active · 101 archived/);
         assert.deepEqual(calls.splice(0), ["archived", "archived"]);
         const stored = await records();
         assert.equal(stored.length, 3);
@@ -215,9 +224,16 @@ for (const browser of [firefox, chromium]) {
             assert.deepEqual(calls.splice(0).sort(), ["active", "active", "auth", "orgs"]);
         }
 
-        page.once("dialog", dialog => dialog.accept());
+        await page.click("#account summary");
         await page.click("#clear-cache");
-        await page.waitForSelector("#cache-status:text('Cache cleared')");
+        await page.keyboard.press("Escape");
+        await page.waitForSelector("#cache-dialog", { state: "hidden" });
+        assert.equal(await page.evaluate(() => document.activeElement.matches("#account summary")), true);
+        assert.ok((await records()).length > 0);
+        await page.click("#account summary");
+        await page.click("#clear-cache");
+        await page.click('#cache-dialog [value="clear"]');
+        await page.waitForSelector("#cache-status:has-text('Cache cleared')");
         assert.equal((await records()).length, 0);
         await page.click("#repos-reload-button");
         await ready();
@@ -237,6 +253,14 @@ for (const browser of [firefox, chromium]) {
         assert.deepEqual(writes, [2, false]);
         await page.emulateMedia({ colorScheme: "light" });
         await page.waitForSelector('html[data-bs-theme="light"]');
+        await page.focus("#account summary");
+        await page.keyboard.press("Enter");
+        await page.click('label:has([value="dark"])');
+        assert.equal(await page.getAttribute("html", "data-bs-theme"), "dark");
+        await page.keyboard.press("Escape");
+        assert.equal(await page.evaluate(() => document.activeElement.matches("#account summary")), true);
+        await page.reload();
+        assert.equal(await page.getAttribute("html", "data-bs-theme"), "dark");
         admin = github();
         const accepted = restRepo("Acme", "shared", 77);
         pending = [
@@ -247,21 +271,39 @@ for (const browser of [firefox, chromium]) {
         await login();
         await ready();
         await page.waitForSelector("#invitation-count:text('2')");
+        await page.click("#account summary");
+        await page.click('label:has([value="light"])');
+        await page.emulateMedia({ colorScheme: "dark" });
+        assert.equal(await page.getAttribute("html", "data-bs-theme"), "light");
+        await page.click('label:has([value="system"])');
+        assert.equal(await page.getAttribute("html", "data-bs-theme"), "dark");
+        await page.keyboard.press("Escape");
+        await page.click("#orgs-button");
+        await page.keyboard.press("/");
+        assert.equal(await page.evaluate(() => document.activeElement.id), "orgs-filter-input-field");
+        assert.equal(await page.getAttribute("#orgs-list a", "href"), "https://github.com/orgs/SecretOrg/repositories");
+        await page.click("#repos-button");
+        await page.keyboard.press("Control+k");
+        assert.equal(await page.evaluate(() => document.activeElement.id), "repos-filter-input-field");
         await page.fill("#repos-filter-input-field", "sampl");
         await page.click("#invitations-button");
         await page.waitForSelector("#invitations-list:has-text('private')");
+        await page.keyboard.press("Meta+k");
+        assert.equal(await page.evaluate(() => document.activeElement.id), "invitations-filter-input-field");
         await page.fill("#invitations-filter-input-field", "aliCe");
-        await page.waitForSelector("#invitations-load-status:text('1 of 2')");
-        await page.click("#invitations-list button:text('Accept')");
+        await page.waitForSelector("#invitations-load-status:has-text('1 of 2')");
+        await page.click("#invitations-list button:has-text('Accept')");
         await page.waitForSelector("#invitation-count:text('1')");
         assert.equal(await page.inputValue("#invitations-filter-input-field"), "aliCe");
         assert.match(await page.textContent("#invitations-load-status"), /No invitations match/);
         await page.fill("#invitations-filter-input-field", "");
-        await page.click("#invitations-list button:text('Decline')");
-        await page.waitForSelector("#invitations-load-status:text('No pending')");
+        await page.click("#invitations-list button:has-text('Decline')");
+        await page.waitForSelector("#invitations-load-status:has-text('No pending')");
         assert.deepEqual(actions, ["PATCH /user/repository_invitations/1", "DELETE /user/repository_invitations/2"]);
         await page.click("#create-repository");
         assert.equal(await page.evaluate(() => document.activeElement.id), "creation-name");
+        await page.keyboard.type("a/b");
+        assert.equal(await page.inputValue("#creation-name"), "a/b");
         assert.equal(await page.inputValue("#creation-owner"), "tester");
         assert.equal(await page.inputValue("#creation-visibility"), "private");
         assert.equal(await page.inputValue("#creation-template"), "twyleg/template_project_blank");
@@ -278,7 +320,7 @@ for (const browser of [firefox, chromium]) {
         await page.click("#creation-cancel");
         await page.click("#repos-button");
         assert.equal(await page.inputValue("#repos-filter-input-field"), "sampl");
-        await page.waitForSelector("#repos-list h6:text('tester/sample')");
+        await page.waitForSelector("#repos-list h2:has-text('tester/sample')");
         calls.length = 0;
         await page.reload();
         await login();
@@ -286,7 +328,7 @@ for (const browser of [firefox, chromium]) {
         assert.deepEqual(calls.splice(0), ["auth"]);
         for (const repo of ["Acme/shared", "tester/sample"]) {
             await page.fill("#repos-filter-input-field", repo);
-            await page.waitForSelector("#repos-list h6:text('" + repo + "')");
+            await page.waitForSelector("#repos-list h2:has-text('" + repo + "')");
         }
         assert.match(await page.textContent("#repos-load-status"), /103 repositories/);
         for (const record of await records()) assert.doesNotMatch(record.data, /tester|shared|Alice|sample|dummy-token/);
@@ -302,7 +344,7 @@ for (const browser of [firefox, chromium]) {
         if (process.env.BOOTSTRAP_CSS) {
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         }
-        const decline = page.locator("#invitations-list button:text('Decline')").nth(7);
+        const decline = page.locator("#invitations-list button:has-text('Decline')").nth(7);
         await decline.evaluate(button => button.scrollIntoView({ block: "center", behavior: "instant" }));
         const scroll = await page.evaluate(() => scrollY);
         await decline.click();
@@ -310,6 +352,28 @@ for (const browser of [firefox, chromium]) {
         assert.equal(await page.evaluate(() => scrollY), scroll);
         await page.setViewportSize({ width: 1280, height: 720 });
         pending = [];
+        calls.length = 0;
+        blocked = "active";
+        await page.click("#repos-button");
+        await page.click("#repos-reload-button");
+        await page.waitForSelector("#repos-load-status:has-text('100 / 101')");
+        await page.click("#account summary");
+        await page.click("#disconnect");
+        await releasePage();
+        await page.waitForSelector("#sign-in-form");
+        assert.equal(await page.inputValue("#github-token"), "");
+        assert.equal(await page.inputValue("#github-username"), "");
+        assert.equal(await page.locator("#overview a, #account-avatar img, #creation-owner option").count(), 0);
+        assert.equal(await page.textContent("#notifications"), "");
+        assert.equal(await page.textContent("#account-name"), "");
+        assert.equal(await page.textContent("#invitation-count"), "");
+        assert.equal(await page.getAttribute("#profile", "href"), null);
+        assert.ok((await records()).length > 0);
+        await login();
+        await ready();
+        assert.deepEqual(calls.splice(0), ["active", "active", "auth"]);
+        assert.equal(await page.inputValue("#repos-filter-input-field"), "");
+
         await page.addInitScript(() => {
             Object.defineProperty(window, "indexedDB", { value: undefined });
             Object.defineProperty(window, "localStorage", { get() { throw new Error("blocked"); } });

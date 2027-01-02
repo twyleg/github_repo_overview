@@ -1,5 +1,5 @@
 import { repositoryCreationConfig as config } from "../config.js";
-import { element } from "../view.js";
+import { element, icon, notify } from "../ui.js";
 import { Creation } from "./repository-creation.js";
 
 const messages = {
@@ -22,7 +22,22 @@ export function creationDialog(request, user, orgs, update, signOut, signal) {
     const result = field("result");
     const open = field("open");
     const { defaultTemplate: template, defaultCollaborator } = config;
+    const triggerLabel = trigger.querySelector("span");
+    const triggerIcon = trigger.querySelector("use");
+    function setTrigger(label, symbol) {
+        triggerLabel.textContent = label;
+        trigger.title = label;
+        triggerIcon.setAttribute("href", "css/icons.svg#" + symbol);
+        trigger.classList.toggle("loading", symbol === "refresh");
+    }
     let job;
+
+    function visibility() {
+        const value = field("visibility").value;
+        document.querySelector(".visibility use").setAttribute("href", "css/icons.svg#" + value);
+        document.getElementById("visibility-hint").textContent = value === "private"
+            ? "Only people with access" : "Visible to everyone";
+    }
 
     function preview() {
         field("preview").textContent = owner.value + "/" + (name.value || "…");
@@ -48,8 +63,9 @@ export function creationDialog(request, user, orgs, update, signOut, signal) {
         submit.disabled = submit.hidden = false;
         submit.textContent = "Create";
         field("cancel").textContent = "Close";
-        trigger.textContent = "Create repository";
+        setTrigger("Create repository", "plus");
         field("another").hidden = open.hidden = true;
+        visibility();
         preview();
         name.focus();
     }
@@ -58,42 +74,60 @@ export function creationDialog(request, user, orgs, update, signOut, signal) {
         if (signal.aborted) return;
         const { target, running, outcome, steps, message, uncertain } = job;
         const locked = running || !!target || uncertain;
+        const starting = running && (!field("fields").disabled || !submit.hidden);
         field("fields").disabled = field("fields").hidden = locked;
         field("another").hidden = running || !locked;
         submit.disabled = running;
         submit.hidden = running || uncertain || outcome === "success" || (outcome === "warning" && !job.warning);
         submit.textContent = target ? "Retry" : "Create";
         field("cancel").textContent = running ? "Run in background" : "Close";
-        trigger.textContent = running ? "Creating…" : outcome === "incomplete" ? "Resume creation" : "Create repository";
+        if (running) setTrigger("Creating…", "refresh");
+        else if (outcome === "incomplete" || outcome === "unknown") setTrigger("Resume creation", "warning");
+        else setTrigger("Create repository", "plus");
         open.hidden = !target;
         if (target) open.href = `https://github.com/${target.owner}/${target.name}`;
         const { owner, name, visibility } = job.options;
         progress.replaceChildren();
         if (locked) {
             progress.append(element("strong", "d-block mb-2 text-break", `${owner}/${name} · ${visibility}`));
+            const list = element("ol", "steps");
+            const symbols = {
+                Pending: "pending", "In progress": "refresh", Completed: "success",
+                Skipped: "skip", Warning: "warning", Failed: "error",
+            };
             for (const step of steps.values()) {
-                const row = element("div", "d-flex justify-content-between gap-2 py-1", step.label);
-                const style = step.status === "Failed" ? "text-danger" : step.status === "Completed" ? "text-success" : "";
-                row.append(element("span", style + " text-nowrap", step.status));
-                progress.append(row);
+                const symbol = symbols[step.status];
+                const row = element("li", symbol === "refresh" ? "loading" : symbol);
+                row.append(icon(symbol), element("span", "", step.label), element("strong", "", step.status));
+                if (step.status === "Failed") row.append(element("p", "", step.error));
+                list.append(row);
             }
+            progress.append(list);
         }
-        result.className = "mt-2 text-break " + (outcome === "success" ? "text-success" : "text-danger-emphasis");
-        result.textContent = [messages[outcome], message].filter(Boolean).join(" ");
+        result.className = outcome === "success" ? "success" : outcome === "warning" ? "warning" : "error";
+        const inlineError = locked && [...steps.values()].some(step => step.status === "Failed");
+        result.textContent = [messages[outcome], !inlineError && message].filter(Boolean).join(" ");
+        if (dialog.open && starting) field("cancel").focus();
+        if (dialog.open && outcome === "failed") name.focus();
+        if (!running && outcome && !dialog.open) {
+            notify(messages[outcome] + " " + owner + "/" + name, result.className, "creation-notice");
+        }
     }
 
     trigger.addEventListener("click", () => {
-        if (!job || job.outcome === "failed") reset();
+        document.getElementById("creation-notice")?.remove();
+        if (!job) reset();
         dialog.showModal();
         if (!field("fields").disabled) name.focus();
     }, { signal });
     for (const key of ["close", "cancel"]) {
-        field(key).addEventListener("click", () => {
-            dialog.close();
-            if (job?.outcome === "success") reset();
-        }, { signal });
+        field(key).addEventListener("click", () => dialog.close(), { signal });
     }
+    dialog.addEventListener("close", () => {
+        if (job?.outcome === "success" || job?.outcome === "failed") reset();
+    }, { signal });
     field("another").addEventListener("click", reset, { signal });
+    field("visibility").addEventListener("change", visibility, { signal });
     name.addEventListener("input", preview, { signal });
     owner.addEventListener("change", preview, { signal });
     form.addEventListener("submit", event => {
@@ -111,10 +145,11 @@ export function creationDialog(request, user, orgs, update, signOut, signal) {
     }, { signal });
     signal.addEventListener("abort", () => {
         dialog.close();
+        job = null;
         form.reset();
         owner.replaceChildren();
         field("preview").textContent = result.textContent = progress.textContent = "";
         open.removeAttribute("href");
-        trigger.textContent = "Create repository";
+        setTrigger("Create repository", "plus");
     });
 }

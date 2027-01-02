@@ -107,13 +107,13 @@ export class Creation {
             if (error.kind === "auth") return this.signOut(error.message);
             const step = this.steps.get(this.current);
             step.status = "Failed";
-            this.message = step.label + " — " + explain(error);
+            step.error = explain(error);
             this.outcome = this.target ? "incomplete" : "failed";
             if (this.current === "generate" && !this.target &&
                 (!error.status || error.status >= 500 || error.status === 408)) {
                 this.uncertain = true;
                 this.outcome = "unknown";
-                this.message += " Check GitHub before starting again. No automatic retry or configuration will run.";
+                step.error += " Check GitHub before starting again. No automatic retry or configuration will run.";
             }
             if (this.current === "verify") {
                 // Repair missing configuration on retry, preserving matching rules.
@@ -123,8 +123,9 @@ export class Creation {
             }
             if (this.target?.visibility === "private" && options.protection &&
                 ["protect", "verify"].includes(this.current)) {
-                this.message += " Check your plan’s private repository protection support. Visibility was not changed.";
+                step.error += " Check your plan’s private repository protection support. Visibility was not changed.";
             }
+            this.message = step.label + " — " + step.error;
         } finally {
             this.running = false;
             this.changed();
